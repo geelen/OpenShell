@@ -52,6 +52,8 @@ pub use openshell_core::forward::{
     find_forward_by_port, list_forwards, stop_forward, stop_forwards_for_sandbox,
 };
 
+const INFERENCE_DEBUG_LOG_ENV: &str = "OPENSHELL_INFERENCE_DEBUG_LOG";
+
 /// Convert a sandbox phase integer to a human-readable string.
 fn phase_name(phase: i32) -> &'static str {
     match SandboxPhase::try_from(phase) {
@@ -1803,6 +1805,7 @@ pub async fn sandbox_create_with_bootstrap(
     ssh_key: Option<&str>,
     providers: &[String],
     policy: Option<&str>,
+    inference_debug_log: Option<&str>,
     forward: Option<openshell_core::forward::ForwardSpec>,
     command: &[String],
     tty_override: Option<bool>,
@@ -1834,6 +1837,7 @@ pub async fn sandbox_create_with_bootstrap(
         ssh_key,
         providers,
         policy,
+        inference_debug_log,
         forward,
         command,
         tty_override,
@@ -1849,6 +1853,28 @@ fn sandbox_should_persist(
     forward: Option<&openshell_core::forward::ForwardSpec>,
 ) -> bool {
     keep || forward.is_some()
+}
+
+fn sandbox_create_environment(
+    inference_debug_log: Option<&str>,
+) -> Result<HashMap<String, String>> {
+    let mut environment = HashMap::new();
+    let Some(path) = inference_debug_log else {
+        return Ok(environment);
+    };
+
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return Err(miette::miette!(
+            "--inference-debug-log must be an absolute path inside the sandbox"
+        ));
+    }
+
+    environment.insert(
+        INFERENCE_DEBUG_LOG_ENV.to_string(),
+        path.display().to_string(),
+    );
+    Ok(environment)
 }
 
 async fn finalize_sandbox_create_session(
@@ -1888,6 +1914,7 @@ pub async fn sandbox_create(
     ssh_key: Option<&str>,
     providers: &[String],
     policy: Option<&str>,
+    inference_debug_log: Option<&str>,
     forward: Option<openshell_core::forward::ForwardSpec>,
     command: &[String],
     tty_override: Option<bool>,
@@ -1980,6 +2007,7 @@ pub async fn sandbox_create(
     .await?;
 
     let policy = load_sandbox_policy(policy)?;
+    let environment = sandbox_create_environment(inference_debug_log)?;
 
     let template = image.map(|img| SandboxTemplate {
         image: img,
@@ -1991,6 +2019,7 @@ pub async fn sandbox_create(
             gpu: requested_gpu,
             policy,
             providers: configured_providers,
+            environment,
             template,
             ..SandboxSpec::default()
         }),
@@ -4403,11 +4432,12 @@ fn format_timestamp_ms(ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        GatewayControlTarget, TlsOptions, format_gateway_select_header,
+        GatewayControlTarget, INFERENCE_DEBUG_LOG_ENV, TlsOptions, format_gateway_select_header,
         format_gateway_select_items, gateway_auth_label, gateway_select_with, gateway_type_label,
         git_sync_files, http_health_check, image_requests_gpu, inferred_provider_type,
         parse_credential_pairs, provisioning_timeout_message, ready_false_condition_message,
-        resolve_gateway_control_target_from, sandbox_should_persist, source_requests_gpu,
+        resolve_gateway_control_target_from, sandbox_create_environment, sandbox_should_persist,
+        source_requests_gpu,
     };
     use crate::TEST_ENV_LOCK;
     use hyper::StatusCode;
@@ -4878,5 +4908,29 @@ mod tests {
 
         server.join().expect("server thread");
         assert_eq!(status, Some(StatusCode::OK));
+    }
+
+    #[test]
+    fn sandbox_create_environment_sets_inference_debug_log() {
+        let environment = sandbox_create_environment(Some("/sandbox/inference-debug.jsonl"))
+            .expect("build environment");
+
+        assert_eq!(
+            environment.get(INFERENCE_DEBUG_LOG_ENV).map(String::as_str),
+            Some("/sandbox/inference-debug.jsonl")
+        );
+    }
+
+    #[test]
+    fn sandbox_create_environment_rejects_relative_inference_debug_log_paths() {
+        let error = sandbox_create_environment(Some("inference-debug.jsonl"))
+            .expect_err("relative paths should be rejected");
+
+        assert!(
+            error
+                .to_string()
+                .contains("--inference-debug-log must be an absolute path"),
+            "unexpected error: {error}"
+        );
     }
 }

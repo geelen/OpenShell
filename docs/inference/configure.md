@@ -118,6 +118,17 @@ Gateway inference:
   Version: 1
 ```
 
+## Capture Sandbox-Side Debug Logs
+
+To capture attributed `inference.local` request and response records for a sandbox, create the sandbox with a debug log path:
+
+```console
+$ openshell sandbox create \
+    --inference-debug-log /sandbox/inference-debug.jsonl
+```
+
+The path must be absolute and is evaluated inside the sandbox. The sandbox proxy opens the file during startup, before your shell or agent process runs, so setting the variable later inside a connected shell is too late.
+
 ## Update Part of the Config
 
 Use `update` when you want to change only one field:

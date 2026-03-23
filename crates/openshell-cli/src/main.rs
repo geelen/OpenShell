@@ -1108,6 +1108,10 @@ enum SandboxCommands {
         #[arg(long, value_hint = ValueHint::FilePath)]
         policy: Option<String>,
 
+        /// Append `inference.local` debug records to this absolute path inside the sandbox.
+        #[arg(long)]
+        inference_debug_log: Option<String>,
+
         /// Forward a local port to the sandbox before the initial command or shell starts.
         /// Accepts [bind_address:]port (e.g. 8080, 0.0.0.0:8080). Keeps the sandbox alive.
         #[arg(long, conflicts_with = "no_keep")]
@@ -1867,6 +1871,7 @@ async fn main() -> Result<()> {
                     ssh_key,
                     providers,
                     policy,
+                    inference_debug_log,
                     forward,
                     tty,
                     no_tty,
@@ -1949,6 +1954,7 @@ async fn main() -> Result<()> {
                                 ssh_key.as_deref(),
                                 &providers,
                                 policy.as_deref(),
+                                inference_debug_log.as_deref(),
                                 forward,
                                 &command,
                                 tty_override,
@@ -1971,6 +1977,7 @@ async fn main() -> Result<()> {
                                 ssh_key.as_deref(),
                                 &providers,
                                 policy.as_deref(),
+                                inference_debug_log.as_deref(),
                                 forward,
                                 &command,
                                 tty_override,
